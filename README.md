@@ -109,7 +109,7 @@ added with the sequential engine.
 - [x] Deterministic RNG streams
 - [x] Detector grid and boundary navigation
 - [x] Physics model (bremsstrahlung, pair production, angular spread)
-- [ ] Reusable transport kernel and energy accounting
+- [x] Reusable transport kernel and energy accounting
 - [ ] Sequential engine and CLI
 - [ ] Static event-level Pthreads engine
 - [ ] Task queue (mutex/condition variable/outstanding counter)

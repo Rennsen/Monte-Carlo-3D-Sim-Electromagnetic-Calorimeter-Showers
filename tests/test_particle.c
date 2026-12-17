@@ -77,12 +77,79 @@ static int test_normalize_direction(void)
     return 0;
 }
 
+static int test_init_primary(void)
+{
+    particle_t p;
+    particle_t q;
+    particle_t other;
+    rng_t expected;
+
+    TEST_ASSERT(particle_init_primary(&p, PARTICLE_ELECTRON, 1.0, 2.0, 3.0,
+                                      3.0, 4.0, 0.0, 5.0, 7, 42) == 0);
+    TEST_ASSERT_NEAR(p.x, 1.0, 0.0);
+    TEST_ASSERT_NEAR(p.y, 2.0, 0.0);
+    TEST_ASSERT_NEAR(p.z, 3.0, 0.0);
+    TEST_ASSERT_NEAR(p.ux, 0.6, 1e-15);
+    TEST_ASSERT_NEAR(p.uy, 0.8, 1e-15);
+    TEST_ASSERT_NEAR(p.uz, 0.0, 0.0);
+    TEST_ASSERT_NEAR(p.energy, 5.0, 0.0);
+    TEST_ASSERT(p.event_id == 7);
+    TEST_ASSERT(p.generation == 0);
+    TEST_ASSERT(p.interactions == 0);
+    TEST_ASSERT(p.type == PARTICLE_ELECTRON);
+    rng_seed_event(&expected, 42, 7);
+    TEST_ASSERT(memcmp(p.rng.state, expected.state, sizeof(expected.state)) ==
+                0);
+
+    /* Same event and seed reproduce the same primary. */
+    TEST_ASSERT(particle_init_primary(&q, PARTICLE_ELECTRON, 1.0, 2.0, 3.0,
+                                      3.0, 4.0, 0.0, 5.0, 7, 42) == 0);
+    TEST_ASSERT(p.id == q.id);
+    TEST_ASSERT(memcmp(&p, &q, sizeof(p)) == 0);
+
+    /* Different event id changes both path id and RNG stream. */
+    TEST_ASSERT(particle_init_primary(&other, PARTICLE_ELECTRON, 1.0, 2.0,
+                                      3.0, 3.0, 4.0, 0.0, 5.0, 8, 42) == 0);
+    TEST_ASSERT(other.id != p.id);
+    TEST_ASSERT(other.rng.state[0] != p.rng.state[0]);
+
+    /* Global seed changes the stream but not the event path id. */
+    TEST_ASSERT(particle_init_primary(&other, PARTICLE_ELECTRON, 1.0, 2.0,
+                                      3.0, 3.0, 4.0, 0.0, 5.0, 7, 43) == 0);
+    TEST_ASSERT(other.id == p.id);
+    TEST_ASSERT(other.rng.state[0] != p.rng.state[0]);
+    return 0;
+}
+
+static int test_init_primary_invalid(void)
+{
+    particle_t p;
+
+    TEST_ASSERT(particle_init_primary(NULL, PARTICLE_ELECTRON, 0, 0, 0, 0, 0,
+                                      1, 1, 0, 0) == -1);
+    TEST_ASSERT(particle_init_primary(&p, (particle_type_t)99, 0, 0, 0, 0, 0,
+                                      1, 1, 0, 0) == -1);
+    TEST_ASSERT(particle_init_primary(&p, PARTICLE_ELECTRON, 0, 0, 0, 0, 0, 0,
+                                      1, 0, 0) == -1);
+    TEST_ASSERT(particle_init_primary(&p, PARTICLE_ELECTRON, 0, 0, 0, NAN, 0,
+                                      1, 1, 0, 0) == -1);
+    TEST_ASSERT(particle_init_primary(&p, PARTICLE_ELECTRON, NAN, 0, 0, 0, 0,
+                                      1, 1, 0, 0) == -1);
+    TEST_ASSERT(particle_init_primary(&p, PARTICLE_ELECTRON, 0, 0, 0, 0, 0, 1,
+                                      NAN, 0, 0) == -1);
+    TEST_ASSERT(particle_init_primary(&p, PARTICLE_ELECTRON, 0, 0, 0, 0, 0, 1,
+                                      -1.0, 0, 0) == -1);
+    return 0;
+}
+
 int main(void)
 {
     TEST_RUN(test_type_names);
     TEST_RUN(test_type_predicates);
     TEST_RUN(test_type_parsing);
     TEST_RUN(test_normalize_direction);
+    TEST_RUN(test_init_primary);
+    TEST_RUN(test_init_primary_invalid);
 
     printf("all particle tests passed\n");
     return 0;

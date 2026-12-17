@@ -66,3 +66,43 @@ int particle_normalize_direction(particle_t *p)
     p->uz /= norm;
     return 0;
 }
+
+int particle_init_primary(particle_t *p, particle_type_t type, double x,
+                          double y, double z, double ux, double uy, double uz,
+                          double energy, uint64_t event_id,
+                          uint64_t global_seed)
+{
+    const uint64_t primary_domain = 0x5072696D61727931ULL;
+
+    if (p == NULL) {
+        return -1;
+    }
+    if (type != PARTICLE_ELECTRON && type != PARTICLE_POSITRON &&
+        type != PARTICLE_PHOTON) {
+        return -1;
+    }
+    if (!isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(ux) ||
+        !isfinite(uy) || !isfinite(uz) || !isfinite(energy) || energy < 0.0) {
+        return -1;
+    }
+
+    memset(p, 0, sizeof(*p));
+    p->x = x;
+    p->y = y;
+    p->z = z;
+    p->ux = ux;
+    p->uy = uy;
+    p->uz = uz;
+    p->energy = energy;
+    p->id = rng_mix64(event_id ^ primary_domain);
+    p->event_id = event_id;
+    p->generation = 0;
+    p->interactions = 0;
+    p->type = type;
+    rng_seed_event(&p->rng, global_seed, event_id);
+
+    if (particle_normalize_direction(p) != 0) {
+        return -1;
+    }
+    return 0;
+}

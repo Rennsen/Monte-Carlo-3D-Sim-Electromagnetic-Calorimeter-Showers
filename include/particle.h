@@ -57,4 +57,17 @@ int particle_type_from_string(const char *name, particle_type_t *out);
  * direction is zero or not finite (the direction is left unchanged). */
 int particle_normalize_direction(particle_t *p);
 
+/*
+ * Initialize a primary particle for event `event_id`.
+ *
+ * The path identifier is derived from the event id and the private RNG
+ * stream is seeded from (global_seed, event_id).  The direction is
+ * normalized.  Returns 0 on success, -1 on invalid type, non-finite input,
+ * negative energy, or a zero/invalid direction.
+ */
+int particle_init_primary(particle_t *p, particle_type_t type, double x,
+                          double y, double z, double ux, double uy, double uz,
+                          double energy, uint64_t event_id,
+                          uint64_t global_seed);
+
 #endif /* MINICALO_PARTICLE_H */
