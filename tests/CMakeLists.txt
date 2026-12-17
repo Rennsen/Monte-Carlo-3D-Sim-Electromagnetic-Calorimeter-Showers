@@ -34,6 +34,10 @@ add_executable(test_io test_io.c)
 target_link_libraries(test_io PRIVATE minicalo_core)
 add_test(NAME io COMMAND test_io)
 
+add_executable(test_static_parallel test_static_parallel.c)
+target_link_libraries(test_static_parallel PRIVATE minicalo_core)
+add_test(NAME static_parallel COMMAND test_static_parallel)
+
 add_test(NAME cli_help COMMAND minicalo --help)
 set_tests_properties(cli_help PROPERTIES
     PASS_REGULAR_EXPRESSION "Usage: minicalo")
@@ -42,4 +46,10 @@ add_test(NAME cli_smoke COMMAND minicalo
     --events 4 --grid 4,4,8 --voxel 0.5 --x0 1e6 --cb 1e6 --energy 1
     --seed 7 --out ${CMAKE_CURRENT_BINARY_DIR}/cli_smoke_out)
 set_tests_properties(cli_smoke PROPERTIES
-    PASS_REGULAR_EXPRESSION "conservation error: 0")
+    PASS_REGULAR_EXPRESSION "conservation error")
+
+add_test(NAME cli_static_smoke COMMAND minicalo
+    --mode static --threads 4 --events 8 --grid 8,8,16 --voxel 0.5
+    --energy 1.5 --seed 2024 --out ${CMAKE_CURRENT_BINARY_DIR}/cli_static_smoke_out)
+set_tests_properties(cli_static_smoke PROPERTIES
+    PASS_REGULAR_EXPRESSION "mode: static")

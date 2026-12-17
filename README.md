@@ -114,7 +114,7 @@ Common options (see `--help` for the full list):
 
 | Option | Meaning |
 |--------|---------|
-| `--mode sequential\|static\|dynamic` | execution engine (sequential available now) |
+| `--mode sequential\|static\|dynamic` | execution engine (sequential and static available now) |
 | `--threads P` | workers for parallel modes |
 | `--events N`, `--seed S` | number of primaries, global RNG seed |
 | `--energy E` | fixed primary energy in GeV |
@@ -136,7 +136,17 @@ Examples:
 
 # heterogeneous beam between 1 and 50 GeV (log-uniform per event)
 ./build/release/minicalo --events 100 --energy-min 1 --energy-max 50 --seed 7
+
+# static event-level parallelism: same seed reproduces the sequential events
+./build/release/minicalo --mode static --threads 4 --events 100 --energy 5 \
+    --seed 12345 --out runs/static_4
 ```
+
+With a fixed seed, `--mode static --threads P` produces exactly the same
+track and interaction counts as the sequential run; deposited energies agree
+up to floating-point summation order (per-worker maps are reduced in worker
+order), and `summary.json` records per-worker busy times/track counts plus
+the load imbalance `max_busy / mean_busy`.
 
 ## Status
 
@@ -147,7 +157,7 @@ Examples:
 - [x] Reusable transport kernel and energy accounting
 - [x] Sequential engine and simulation context
 - [x] Simulation CLI and output files (summary JSON, voxel CSV)
-- [ ] Static event-level Pthreads engine
+- [x] Static event-level Pthreads engine
 - [ ] Task queue (mutex/condition variable/outstanding counter)
 - [ ] Validation suite, sanitizers, CI
 - [ ] Documentation and half-2 handoff

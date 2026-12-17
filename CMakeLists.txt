@@ -73,6 +73,7 @@ add_library(minicalo_core STATIC
     src/sequential.c
     src/io.c
     src/cli.c
+    src/static_parallel.c
 )
 
 target_include_directories(minicalo_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

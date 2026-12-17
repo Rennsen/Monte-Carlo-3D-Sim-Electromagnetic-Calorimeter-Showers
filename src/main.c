@@ -89,12 +89,13 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    if (opts.mode != SIM_MODE_SEQUENTIAL) {
+    if (opts.mode == SIM_MODE_DYNAMIC) {
         fprintf(stderr,
-                "minicalo: mode '%s' is not available in this build yet\n",
-                sim_mode_name(opts.mode));
+                "minicalo: mode 'dynamic' is not available in this build yet\n");
         return 2;
     }
+
+    n_maps = (opts.mode == SIM_MODE_SEQUENTIAL) ? 1 : (size_t)opts.threads;
 
     if (sim_context_init(&ctx, &cfg, n_maps) != 0) {
         fprintf(stderr,
@@ -107,10 +108,18 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    if (sim_run_sequential(&ctx, &res) != 0) {
-        fprintf(stderr, "minicalo: sequential simulation failed\n");
-        exit_code = 1;
-        goto done;
+    if (opts.mode == SIM_MODE_SEQUENTIAL) {
+        if (sim_run_sequential(&ctx, &res) != 0) {
+            fprintf(stderr, "minicalo: sequential simulation failed\n");
+            exit_code = 1;
+            goto done;
+        }
+    } else {
+        if (sim_run_static(&ctx, opts.threads, &res) != 0) {
+            fprintf(stderr, "minicalo: static parallel simulation failed\n");
+            exit_code = 1;
+            goto done;
+        }
     }
 
     print_run_summary(&cfg, &res);

@@ -65,7 +65,7 @@ typedef struct {
     double conservation_error;          /* |Einit - Edep - Eesc - Erest| */
     double conservation_relative_error; /* error / Einit */
 
-    double time_total;         /* seconds, reset + transport + reduction */
+    double time_total;         /* seconds, reset + creation + transport + reduce */
     double time_transport;     /* seconds, event/task transport only */
     double time_worker_create; /* seconds, pthread_create phase */
     double time_reduction;     /* seconds, private-map reduction */
