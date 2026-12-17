@@ -88,6 +88,7 @@ add_library(minicalo_core STATIC
     src/io.c
     src/cli.c
     src/static_parallel.c
+    src/dynamic_parallel.c
     src/queue.c
 )
 

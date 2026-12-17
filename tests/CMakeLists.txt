@@ -38,6 +38,10 @@ add_executable(test_static_parallel test_static_parallel.c)
 target_link_libraries(test_static_parallel PRIVATE minicalo_core)
 add_test(NAME static_parallel COMMAND test_static_parallel)
 
+add_executable(test_dynamic_parallel test_dynamic_parallel.c)
+target_link_libraries(test_dynamic_parallel PRIVATE minicalo_core)
+add_test(NAME dynamic_parallel COMMAND test_dynamic_parallel)
+
 add_executable(test_queue test_queue.c)
 target_link_libraries(test_queue PRIVATE minicalo_core)
 add_test(NAME queue COMMAND test_queue)
@@ -57,6 +61,12 @@ add_test(NAME cli_static_smoke COMMAND minicalo
     --energy 1.5 --seed 2024 --out ${CMAKE_CURRENT_BINARY_DIR}/cli_static_smoke_out)
 set_tests_properties(cli_static_smoke PROPERTIES
     PASS_REGULAR_EXPRESSION "mode: static")
+
+add_test(NAME cli_dynamic_smoke COMMAND minicalo
+    --mode dynamic --threads 4 --events 8 --grid 8,8,16 --voxel 0.5
+    --energy 1.5 --seed 2024 --out ${CMAKE_CURRENT_BINARY_DIR}/cli_dynamic_smoke_out)
+set_tests_properties(cli_dynamic_smoke PROPERTIES
+    PASS_REGULAR_EXPRESSION "mode: dynamic")
 
 add_test(NAME e2e_cli
     COMMAND ${CMAKE_COMMAND}

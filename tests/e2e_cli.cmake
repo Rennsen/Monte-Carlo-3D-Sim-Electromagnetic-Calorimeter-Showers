@@ -139,6 +139,47 @@ if(NOT n_track_values EQUAL 4)
         "expected 4 worker_tracks entries, got: ${tracks_field}")
 endif()
 
+# --- dynamic mode with several workers, no voxel file ---------------------
+run_minicalo(0 ${COMMON} --mode dynamic --threads 4 --no-voxels
+             --out "${WORK_DIR}/dynamic_p4")
+expect_in("${LAST_STDOUT}" "mode: dynamic" "dynamic stdout")
+file(READ "${WORK_DIR}/dynamic_p4/summary.json" dynamic4_summary)
+foreach(needle
+        "\"mode\": \"dynamic\""
+        "\"threads\": 4"
+        "\"deposit_errors\": 0"
+        "\"voxels_nonzero\": ")
+    expect_in("${dynamic4_summary}" "${needle}" "dynamic P=4 summary")
+endforeach()
+if(EXISTS "${WORK_DIR}/dynamic_p4/voxels.csv")
+    message(FATAL_ERROR "--no-voxels still wrote voxels.csv (dynamic)")
+endif()
+
+# The dynamic P=4 summary records per-worker metrics for four workers.
+string(REGEX MATCH "\"worker_tracks\": \\[[^]]*\\]" dyn_tracks_field
+       "${dynamic4_summary}")
+if(dyn_tracks_field STREQUAL "")
+    message(FATAL_ERROR "missing worker_tracks in dynamic P=4 summary")
+endif()
+string(REGEX MATCHALL "[0-9]+" dyn_track_values "${dyn_tracks_field}")
+list(LENGTH dyn_track_values n_dyn_track_values)
+if(NOT n_dyn_track_values EQUAL 4)
+    message(FATAL_ERROR
+        "expected 4 worker_tracks entries (dynamic), got: ${dyn_tracks_field}")
+endif()
+
+# Dynamic scheduling must reproduce the sequential track count exactly.
+string(REGEX MATCH "\"tracks_processed\": [0-9]+" seq_tracks
+       "${seq_summary}")
+string(REGEX MATCH "\"tracks_processed\": [0-9]+" dyn_tracks
+       "${dynamic4_summary}")
+if(seq_tracks STREQUAL "" OR dyn_tracks STREQUAL "" OR
+   NOT seq_tracks STREQUAL dyn_tracks)
+    message(FATAL_ERROR
+        "dynamic tracks_processed differs from sequential:\n"
+        "  sequential: ${seq_tracks}\n  dynamic:    ${dyn_tracks}")
+endif()
+
 # --- heterogeneous beam ----------------------------------------------------
 run_minicalo(0 --events 6 --energy-min 1 --energy-max 5 --grid 4,4,8
              --voxel 0.5 --seed 9 --no-voxels --out "${WORK_DIR}/het")

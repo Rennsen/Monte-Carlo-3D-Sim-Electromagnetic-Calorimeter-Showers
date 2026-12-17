@@ -124,7 +124,7 @@ int sim_run_sequential(sim_context_t *ctx, sim_result_t *res);
 /* Static event-level Pthreads engine (implemented in src/static_parallel.c). */
 int sim_run_static(sim_context_t *ctx, unsigned int threads, sim_result_t *res);
 
-/* Dynamic particle-level Pthreads engine (implemented in half 2). */
+/* Dynamic particle-level Pthreads engine (src/dynamic_parallel.c). */
 int sim_run_dynamic(sim_context_t *ctx, unsigned int threads,
                     sim_result_t *res);
 

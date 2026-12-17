@@ -12,8 +12,9 @@ compares three execution strategies:
 - **static parallel** — primary events partitioned into contiguous blocks, one
   persistent Pthread worker per block, private detector maps;
 - **dynamic parallel** — a shared particle-task queue with a mutex, a condition
-  variable, and an outstanding-task counter for load balancing (specified for
-  half 2; see [`docs/HANDOFF.md`](docs/HANDOFF.md)).
+  variable, and an outstanding-task counter for load balancing; each worker
+  transports one particle segment per task and enqueues its trackable
+  children.
 
 Energy conservation is checked for every run:
 `E_initial = E_deposited + E_escaped + E_rest_mass`.
@@ -45,11 +46,10 @@ Implemented modules:
 ```
 include/{rng,particle,detector,physics,transport,queue,config,sim,io,cli,timer,version}.h
 src/{rng,particle,detector,physics,transport,queue,config,sim,io,cli,timer,
-     sequential,static_parallel,main}.c
+     sequential,static_parallel,dynamic_parallel,main}.c
 ```
 
-Half 2 adds `src/dynamic_parallel.c`, `benchmark/*`, and
-`visualization/shower_viewer.py`.
+Half 2 additionally adds `benchmark/*` and `visualization/shower_viewer.py`.
 
 ## Build
 
@@ -65,7 +65,7 @@ Other presets: `debug`, `asan` (AddressSanitizer + UndefinedBehaviorSanitizer)
 and `tsan` (ThreadSanitizer). The sanitizer presets require a toolchain that
 ships the sanitizer runtimes (Linux/CI); MSYS2 UCRT64 currently does not, so
 use `debug` locally on Windows. See [`docs/validation.md`](docs/validation.md)
-for the 15-test inventory, assignment checklist mapping, sanitizer notes, and
+for the test inventory, assignment checklist mapping, sanitizer notes, and
 CI details.
 
 Without presets:
@@ -123,7 +123,7 @@ Common options (see `--help` for the full list):
 
 | Option | Meaning |
 |--------|---------|
-| `--mode sequential\|static\|dynamic` | execution engine (sequential and static available now; dynamic in half 2) |
+| `--mode sequential\|static\|dynamic` | execution engine |
 | `--threads P` | workers for parallel modes |
 | `--events N`, `--seed S` | number of primaries, global RNG seed |
 | `--energy E` | fixed primary energy in GeV |
@@ -149,14 +149,19 @@ Examples:
 # static event-level parallelism: same seed reproduces the sequential events
 ./build/release/minicalo --mode static --threads 4 --events 100 --energy 5 \
     --seed 12345 --out runs/static_4
+
+# dynamic particle-level parallelism: one shared particle-task queue
+./build/release/minicalo --mode dynamic --threads 4 --events 100 --energy 5 \
+    --seed 12345 --out runs/dynamic_4
 ```
 
-With a fixed seed, `--mode static --threads P` produces exactly the same
-track and interaction counts as the sequential run; deposited energies agree
-up to floating-point summation order (per-worker maps are reduced in worker
-order), and `summary.json` records per-worker busy times/track counts plus
-the load imbalance `max_busy / mean_busy`. `--mode dynamic` will use the same
-output format once half 2 connects `sim_run_dynamic`.
+With a fixed seed, all three modes produce exactly the same
+track and interaction counts; deposited energies agree
+up to floating-point summation order. Static and dynamic runs record
+per-worker busy times/track counts and the load imbalance
+`max_busy / mean_busy`. The dynamic engine uses per-task timing around
+`transport_segment`, so its busy time excludes queue waiting and
+synchronisation.
 
 ## Documentation
 
@@ -187,7 +192,7 @@ output format once half 2 connects `sim_run_dynamic`.
 - [x] Task queue (mutex/condition variable/outstanding counter)
 - [x] Validation suite (end-to-end CLI tests, ASan/UBSan/TSan presets, GitHub Actions CI)
 - [x] Documentation and half-2 handoff
-- [ ] Dynamic particle-level Pthreads engine (half 2)
+- [x] Dynamic particle-level Pthreads engine (half 2)
 - [ ] Benchmark harness, `benchmark/results.csv`, `analyze.py` (half 2)
 - [ ] 3D shower viewer (half 2)
 - [ ] Performance tables, plots, and final report (half 2)
