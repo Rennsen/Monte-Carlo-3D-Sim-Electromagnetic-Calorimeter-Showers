@@ -97,11 +97,46 @@ cmake --build --preset release
 ## Run
 
 ```sh
-./build/release/minicalo        # scaffold: prints version
+./build/release/minicalo --events 1000 --energy 10 --out runs/lead_10gev
 ```
 
-The full CLI (`--mode`, `--events`, `--threads`, `--grid`, `--energy`, ...) is
-added with the sequential engine.
+With no arguments the program runs 1000 electrons of 10 GeV into a lead
+calorimeter of 32×32×64 voxels of 0.5 cm (seed 12345). The run summary is
+printed to stdout; with `--out DIR` the directory is created and two files are
+written:
+
+- `summary.json` — configuration, physics parameters, energy budget,
+  conservation error, statistics, timing, per-worker metrics, imbalance;
+- `voxels.csv` — nonzero voxels as `i,j,k,x_cm,y_cm,z_cm,edep_gev`
+  (coordinates are voxel centres; `--no-voxels` skips this file).
+
+Common options (see `--help` for the full list):
+
+| Option | Meaning |
+|--------|---------|
+| `--mode sequential\|static\|dynamic` | execution engine (sequential available now) |
+| `--threads P` | workers for parallel modes |
+| `--events N`, `--seed S` | number of primaries, global RNG seed |
+| `--energy E` | fixed primary energy in GeV |
+| `--energy-min E --energy-max E` | log-uniform heterogeneous beam |
+| `--grid nx,ny,nz`, `--voxel d` | detector segmentation and voxel size in cm |
+| `--pos x,y,z`, `--dir ux,uy,uz` | primary entry point and direction |
+| `--primary-type electron\|positron\|photon` | primary species |
+| `--x0 cm`, `--density g/cm3`, `--x0-mass g/cm2` | material radiation length |
+| `--ecut GeV`, `--photon-threshold GeV` | tracking thresholds |
+| `--cb`, `--zmin`, `--zmax`, `--pair-rmin`, `--pair-rmax` | interaction / splitting parameters |
+| `--theta0 rad`, `--sigma-max rad`, `--eref GeV` | angular spread parameters |
+
+Examples:
+
+```sh
+# smaller lead shower with output files
+./build/release/minicalo --events 50 --energy 2 --grid 16,16,32 --voxel 0.5 \
+    --ecut 0.005 --photon-threshold 0.01 --seed 2024 --out runs/lead_2gev
+
+# heterogeneous beam between 1 and 50 GeV (log-uniform per event)
+./build/release/minicalo --events 100 --energy-min 1 --energy-max 50 --seed 7
+```
 
 ## Status
 
@@ -111,7 +146,7 @@ added with the sequential engine.
 - [x] Physics model (bremsstrahlung, pair production, angular spread)
 - [x] Reusable transport kernel and energy accounting
 - [x] Sequential engine and simulation context
-- [ ] Simulation CLI and output files (summary JSON, voxel CSV/JSON)
+- [x] Simulation CLI and output files (summary JSON, voxel CSV)
 - [ ] Static event-level Pthreads engine
 - [ ] Task queue (mutex/condition variable/outstanding counter)
 - [ ] Validation suite, sanitizers, CI
