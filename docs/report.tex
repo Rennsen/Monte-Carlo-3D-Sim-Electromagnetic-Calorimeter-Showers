@@ -1,0 +1,494 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\captionsetup{font=small,labelfont=bf}
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  backgroundcolor=\color{gray!8}
+}
+\newcommand{\GeV}{\,\mathrm{GeV}}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+
+\title{MiniCalo: Parallel Monte Carlo Simulation of 3D Electromagnetic
+Calorimeter Showers Using POSIX Threads}
+\author{Rayan Derradji \and Adlen Alliouane\\[4pt]
+\small ESI 2CS SID, Academic Year 2026--2027\\
+\small Instructor: Pr. Haichour}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+MiniCalo simulates electromagnetic showers in a segmented three-dimensional
+calorimeter using a C11 and POSIX Threads implementation of a simplified
+longitudinal shower model. Primary electrons, positrons, or photons are
+transported through a homogeneous lead absorber; bremsstrahlung and pair
+production create secondary particles with deterministic, particle-private
+random streams; below-threshold products are deposited locally, boundary
+leaving particles are counted as escaping, and pair rest mass is accounted
+for explicitly so that the shower energy budget closes to floating-point
+precision. Three execution strategies are compared: a sequential reference, a
+static event-level Pthreads engine with contiguous event blocks and private
+detector maps, and a dynamic particle-level Pthreads engine using a shared
+task queue protected by one mutex and one condition variable with an
+outstanding-task counter. This report describes the physics model, software
+architecture, concurrency design, validation programme, and experimental
+protocol for measuring execution time, speedup, efficiency, load imbalance,
+and queue overhead.
+On the measured baseline (1,000 events, 10 GeV, $32\times32\times64$),
+static execution reaches a median speedup of $6.455\times$ at eight threads,
+while dynamic execution is slower than sequential because particle-level queue
+overhead dominates. Dynamic scheduling nevertheless reduces the measured
+worker-time imbalance, especially for the heterogeneous beam.
+\end{abstract}
+
+\section{Introduction}
+
+High-energy electromagnetic calorimeters produce stochastic showers whose
+particle multiplicity and spatial extent fluctuate strongly from event to
+event. Simulating many independent primaries is therefore both embarrassingly
+parallel at event level and irregular in per-event cost, which makes the
+workload a useful study for thread-level parallelism and dynamic load
+balancing. The MiniCalo laboratory project specifies three implementations
+sharing one transport kernel: sequential, static event-level parallel, and
+dynamic particle-level parallel.
+
+Our contributions are:
+\begin{itemize}
+\item a reusable, deterministic C11 physics and transport core with unit tests
+  for each formula and for energy conservation;
+\item a detector model with contiguous voxel storage, boundary navigation, and
+  private per-worker maps;
+\item a sequential engine, a static event-level Pthreads engine, and a dynamic
+  particle-level Pthreads engine sharing one task queue and one transport
+  kernel, with per-worker timing and load-imbalance metrics;
+\item a race-free task-queue primitive with explicit outstanding-task semantics
+  and queue-driven termination;
+\item CLI, JSON/CSV output, end-to-end tests, sanitizer/CI infrastructure, and
+  documentation;
+\item a benchmark harness, representative measurement matrix, reproducible
+  analysis script and plots, and a headless 3D shower viewer.
+\end{itemize}
+
+\section{Physics Model}
+
+The full model is documented in \texttt{docs/physics\_model.md}. In summary,
+the detector is a homogeneous box $[0,L_x]\times[0,L_y]\times[0,L_z]$ divided
+into $N_x\times N_y\times N_z$ voxels of size
+$\Delta x\times\Delta y\times\Delta z$ (default $32\times 32\times 64$ voxels
+of $0.5\ \mathrm{cm}$ size, lead with $X_0 = 0.5612\ \mathrm{cm}$,
+$\rho = 11.35\ \mathrm{g/cm^3}$). Charged particles carry kinetic energy;
+photons carry total energy; all energies are in GeV and lengths in cm.
+
+The next interaction distance for a particle of type $\tau$ is sampled as
+\begin{equation}
+  s_{\mathrm{int}} = -\lambda_\tau \ln U,\qquad U\sim\mathrm{Uniform}(0,1),
+  \qquad \lambda_e = c_b X_0,\qquad \lambda_\gamma = \frac{9}{7}X_0,
+\end{equation}
+and the step is $s = \min(s_{\mathrm{int}}, s_{\mathrm{boundary}})$. The
+boundary wins ties: a particle reaching an exit face is clamped to the box
+and its remaining energy is added to $E_{\mathrm{escaped}}$. A particle that
+interacts undergoes:
+\begin{itemize}
+\item \textbf{Bremsstrahlung} ($e^\pm$): $z\sim U(z_{\min},z_{\max})$,
+  $E_\gamma = zE$, $E'_e = (1-z)E$. Trackable products ($E >$ threshold) become
+  tasks; below-threshold products are deposited locally.
+\item \textbf{Pair production} (photon above $2m_ec^2\approx 1.022\ \mathrm{MeV}$):
+  $E_{\mathrm{avail}} = E_\gamma - 2m_ec^2$,
+  $r\sim U(r_{\min},r_{\max})$,
+  $E_{e^-} = rE_{\mathrm{avail}}$,
+  $E_{e^+} = (1-r)E_{\mathrm{avail}}$; $2m_ec^2$ is recorded in
+  $E_{\mathrm{rest}}$.
+\item \textbf{Angular perturbation}: daughter directions are perturbed by two
+  Gaussian offsets with
+  $\sigma_\theta(E) = \min\!\left(\sigma_{\max},\, \theta_0
+  \sqrt{E_{\mathrm{ref}}/\max(E,E_{\mathrm{cut}})}\right)$ in an orthonormal
+  basis around the parent direction and renormalised.
+\end{itemize}
+
+Tracking thresholds are strict: charged particles are tracked while
+$E > E_{\mathrm{cut}}$ (default $1\ \mathrm{MeV}$), photons while
+$E > E_{\mathrm{photon}}$ (default $10\ \mathrm{MeV}$, constrained to be at
+least $2m_ec^2$). Below-threshold primaries and daughters are deposited at
+their current position. Every deposit is written only to the worker's private
+map.
+
+Energy conservation is enforced as
+\begin{equation}
+  E_{\mathrm{initial}} = E_{\mathrm{deposited}} + E_{\mathrm{escaped}}
+  + E_{\mathrm{rest}},\qquad
+  \varepsilon_E = \frac{\left|E_{\mathrm{initial}} -
+  E_{\mathrm{deposited}} - E_{\mathrm{escaped}} - E_{\mathrm{rest}}\right|}
+  {E_{\mathrm{initial}}},
+\end{equation}
+with $E_{\mathrm{initial}}$ and $E_{\mathrm{deposited}}$ computed by
+compensated (Kahan) summation. A failed deposit is counted in
+\texttt{deposit\_errors} and added to $E_{\mathrm{escaped}}$ so that the
+balance remains closed while the anomaly remains visible.
+
+All stochastic choices use a deterministic, non-shared RNG design:
+\texttt{xoshiro256**} streams seeded via SplitMix64. Each primary event is
+seeded from $(\text{global seed}, \text{event id})$; each daughter gets a path
+identifier \texttt{rng\_derive\_id(parent\_id, parent\_interactions, slot)}
+and a private stream seeded from it. Histories are therefore independent of
+worker assignment and scheduling order.
+
+\section{Software Architecture}
+
+The implementation is a static core library (\texttt{minicalo\_core}) linked
+by the \texttt{minicalo} executable, the test binaries, and the
+\texttt{minicalo\_benchmark} executable. Module boundaries separate concerns
+cleanly:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Module & Responsibility \\
+\midrule
+\texttt{rng} & deterministic streams, path identifiers \\
+\texttt{particle} & particle state, primary initialisation \\
+\texttt{detector} & voxel geometry, boundary distance, deposits, map reduction \\
+\texttt{physics} & interaction lengths, splits, angular spread \\
+\texttt{transport} & reusable one-segment kernel and energy/statistics accounting \\
+\texttt{queue} & mutex + condition-variable particle-task queue with \texttt{outstanding} \\
+\texttt{config} & complete validated simulation configuration \\
+\texttt{sim} & context/result ownership, stack, sequential, static, and dynamic engines \\
+\texttt{cli}, \texttt{io} & command-line parsing, human summary, JSON/CSV output \\
+\bottomrule
+\end{tabular}
+\caption{Core modules and responsibilities.}
+\end{table}
+
+\texttt{sim\_context\_t} holds the shared read-only geometry, configuration,
+physics, and an array of \texttt{n\_maps} private detector maps.
+\texttt{sim\_result\_t} holds the final reduced map, reduced statistics,
+energy budget, timing fields, and per-worker busy-time and track-count arrays.
+Context and result allocation are separated from engine execution so
+benchmarks can reuse them across repetitions and thread counts, excluding
+allocation from transport timing.
+
+The sequential engine binds its worker to \texttt{res->map}, processes events
+in order with a growable LIFO stack, and finalises the result. The static
+engine partitions events as
+\begin{equation}
+  \text{worker } k:\quad \left[\left\lfloor\frac{kN}{P}\right\rfloor,\,
+  \left\lfloor\frac{(k+1)N}{P}\right\rfloor\right)
+\end{equation}
+and gives each worker its private map \texttt{ctx->maps[k]} and stack. After
+\texttt{pthread\_join}, the main thread reduces private maps and statistics in
+worker order and computes per-worker busy times and load imbalance. The
+dynamic engine replaces event blocks with a shared queue of particle tasks.
+Outside the core library, \texttt{benchmark/benchmark.c} drives the three
+engines over the measurement matrix, \texttt{benchmark/analyze.py} produces
+the tables and plots, and \texttt{visualization/shower\_viewer.py} renders 3D
+energy-deposition maps from \texttt{voxels.csv}.
+
+The command-line interface exposes the full configuration: mode, threads,
+events, seed, beam species/energy/range, grid and voxel size, entry position
+and direction, physics parameters, and output directory. With \texttt{-{}-out
+DIR} the program writes \texttt{summary.json} (configuration, physics, energy
+budget, statistics, timing, per-worker metrics, imbalance) and
+\texttt{voxels.csv} (nonzero voxels with centre coordinates and deposited
+energy in GeV). All errors are reported with a \texttt{minicalo:} prefix;
+exit codes are 0 for success, 1 for runtime/I/O errors, and 2 for invalid
+usage.
+
+\section{Parallel Execution and Synchronisation}
+
+\subsection{Static Event-Level Engine}
+
+Static scheduling has no synchronisation during transport. Each persistent
+worker receives a contiguous block of primary events, owns a private stack and
+detector map, and runs the shared \texttt{sim\_process\_event} loop. The main
+thread times \texttt{pthread\_create} separately, waits with
+\texttt{pthread\_join}, and then times the map/statistics reduction
+separately. Reduction happens in worker order, so for a fixed $P$ and seed the
+result is reproducible; with $P=1$ it is bitwise identical to the sequential
+engine. Empty blocks are permitted when $P>N$. The load-imbalance indicator is
+\begin{equation}
+  I(P) = \frac{\max_i T_{\mathrm{busy},i}}
+  {\frac{1}{P}\sum_{i=0}^{P-1} T_{\mathrm{busy},i}}.
+\end{equation}
+
+\subsection{Task Queue and Dynamic Particle-Level Engine}
+
+The queue (\texttt{include/queue.h}) is a growable circular buffer protected
+by one mutex and one condition variable. Its \texttt{outstanding} counter
+equals \emph{queued tasks plus tasks popped but not yet completed}. The
+protocol is:
+\begin{enumerate}
+\item Seeding with $N$ primary tasks adds $N$ to \texttt{outstanding}.
+\item \texttt{task\_queue\_pop} blocks in a \texttt{while} loop while the
+  buffer is empty and \texttt{outstanding} $>0$, returns a task when
+  available, and returns 0 (shutdown) only when \texttt{outstanding} $=0$.
+\item After \texttt{transport\_segment} produces $c\in\{0,1,2\}$ children, the
+  worker calls \texttt{task\_queue\_complete}: in one critical section it
+  retires the popped task and appends its children, changing
+  \texttt{outstanding} by $-1+c$. It signals waiters when children are added
+  and broadcasts when \texttt{outstanding} reaches zero.
+\end{enumerate}
+Consequently an empty queue can never terminate workers while any task is
+still in flight --- critical because an in-flight shower may still generate
+children. Tests cover FIFO/wraparound growth, blocking and wake-up
+transitions, no premature termination with an empty buffer and one in-flight
+root, multi-worker completion without lost or duplicated tasks, and
+branching-tree stress.
+
+The dynamic engine validates arguments like the static engine, creates one
+private worker per thread on \texttt{ctx->maps[k]}, seeds the queue with
+deterministically initialised primary particles, and starts persistent
+workers. Each worker pops one particle, calls \texttt{transport\_segment}
+\emph{without holding the mutex}, updates its active-time counter, and
+completes the task by enqueuing trackable children. After joining, the main
+thread reduces maps and statistics in worker order and adds the primary count
+once to \texttt{tracks\_generated}. Integer counters and particle histories
+match the sequential and static engines exactly; floating-point sums may
+differ in the last bits because worker assignment and addition order vary.
+If thread creation fails part-way, already-created workers drain the seeded
+queue and are joined before the queue is destroyed, so no failure path leaks
+or leaves threads running.
+
+\section{Validation}
+
+\subsection{Test programme}
+
+The CTest suite has 18 tests in five groups:
+\begin{itemize}
+\item \textbf{Unit physics and numerics (6):} RNG determinism and moments,
+  detector geometry/boundary/deposit/reduction, particle
+  parsing/initialisation, physics formulas and pair threshold, one-segment
+  transport behaviour and energy closure, configuration validation.
+\item \textbf{Engine, CLI, and I/O logic (5):} sequential engine
+  repeatability/conservation, static-vs-sequential equivalence and $P=1$
+  bitwise identity, dynamic-vs-sequential equivalence, reuse, stress and
+  invalid-argument safety, CLI parsing, and I/O file formatting.
+\item \textbf{Concurrency stress (1):} task queue protocol, blocking/wake-up
+  semantics, 8-worker no-loss/no-duplication stress, and branching trees; the
+  dynamic engine's 8-worker stress run is part of \texttt{dynamic\_parallel}.
+\item \textbf{End-to-end and smoke (5):} \texttt{cli\_help}, sequential,
+  static, and dynamic CLI smoke runs, plus \texttt{e2e\_cli}, which runs the
+  real executable and checks the output schema, byte-identical repeated
+  \texttt{voxels.csv}, static $P=1$ file identity with sequential, static and
+  dynamic $P=4$ worker metrics, dynamic \texttt{-{}-no-voxels}, exact
+  dynamic-vs-sequential \texttt{tracks\_processed}, the heterogeneous beam,
+  and error exit codes.
+\item \textbf{Benchmark smoke (1):} \texttt{benchmark\_quick} runs the harness
+  on a small homogeneous and heterogeneous matrix and checks CSV creation and
+  completion.
+\end{itemize}
+
+The dynamic engine tests (\texttt{tests/test\_dynamic\_parallel.c}) cover
+electron beams at $P=1,3,4$; a heterogeneous photon beam at $P=3$;
+context/result reuse at $P=2,4,2$; more workers than primaries ($N=2, P=5$); a
+below-threshold primary; invalid arguments with recovery; and an 8-worker
+200-event stress run. Every equivalence check requires exact equality of all
+integer counters with sequential, \texttt{deposit\_errors} $=0$, conservation
+relative error below $10^{-10}$, energy agreement within $10^{-12}$
+(relative/absolute), and per-voxel map agreement within
+$10^{-12}(1+|a|+|b|)$.
+
+The lab appendix validation items map to tests as follows:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}c p{4.6cm} p{8.4cm}@{}}
+\toprule
+Item & Check & Evidence \\
+\midrule
+(i) & No interaction outside the detector & Detector boundary tests; transport boundary-wins/escape tests \\
+(ii) & Pair production only above threshold & Physics threshold tests; transport below/above-threshold photon tests \\
+(iii) & Deposited + escaped + rest mass balance & Conservation assertions in sequential, static, and dynamic tests and every CLI run \\
+(iv) & Private maps avoid conflicting writes & Private \texttt{ctx->maps[k]} in static and dynamic engines, single-threaded post-join reduction, ASan/TSan runs \\
+(v) & Empty queue does not terminate while tasks remain active & Queue blocking-pop and in-flight-root tests; dynamic equivalence and 8-worker stress tests \\
+(vi) & Zero outstanding terminates all workers & Queue broadcast tests and 8-worker join stress; dynamic 8-worker and $P>N$ termination tests \\
+(vii) & Fixed seeds reproduce histories across scheduling & Exact sequential/static/dynamic counter equality, static $P=1$ bitwise identity, dynamic $P=1/2/3/4/8$ counter equality, repeatability, deterministic files \\
+\bottomrule
+\end{tabular}
+\caption{Mapping of the pre-benchmark validation checklist to automated
+tests.}
+\end{table}
+
+\subsection{Toolchain, sanitizer, and CI results}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Platform / toolchain & Configuration & Result \\
+\midrule
+Windows 11, MSYS2 UCRT64 GCC 15.1 & Release, Debug & 18/18 tests pass \\
+Ubuntu 24.04 container, GCC 13.3 & ASan + UBSan + LSan, \texttt{-Werror} & 18/18 tests pass \\
+Ubuntu 24.04 container, GCC 13.3 & TSan, \texttt{-Werror}, ASLR reduced & 18/18 tests pass \\
+\bottomrule
+\end{tabular}
+\caption{Validation matrix; the Linux runs exercise the dynamic engine and
+benchmark smoke test as well as the core suite.}
+\end{table}
+
+Linux validation exposed and fixed one portability issue (\texttt{S\_IFDIR}
+replaced by POSIX \texttt{S\_ISDIR} in \texttt{io.c}) and one test-only memory
+leak in \texttt{test\_sequential.c}, both caught by ASan. The dynamic engine,
+task queue, and benchmark smoke test are clean under ASan/UBSan/LSan and TSan.
+GitHub Actions runs the \texttt{release}, \texttt{debug}, \texttt{asan}, and
+\texttt{tsan} presets on every push and pull request.
+
+\section{Performance Results}
+\subsection{Environment and protocol}
+Measurements used a clean Release build on an AMD Ryzen 7 7435HS (8 cores, 16
+logical processors), 32~GB RAM, Windows 11 Home 10.0.26300, MSYS2 UCRT64 GCC
+15.1.0, CMake 4.0.3, and Ninja. The benchmark used seed 12345, one warm-up,
+and three measured repetitions. Context and result allocation were reused and
+excluded from the timed engine call. Values below are medians with the observed
+minimum and maximum in brackets.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+Events & $P$ & Sequential (s) & Static (s) & Dynamic (s)\\
+\midrule
+1,000 & 2  & 1.204 [1.203,1.287] & 0.6711 [0.6391,0.6889] & 2.066 [2.063,2.143]\\
+1,000 & 4  & 1.204 [1.203,1.287] & 0.3278 [0.3262,0.3311] & 2.521 [2.521,2.521]\\
+1,000 & 8  & 1.204 [1.203,1.287] & 0.1865 [0.1840,0.1886] & 3.219 [3.216,3.256]\\
+1,000 & 16 & 1.204 [1.203,1.287] & 0.1057 [0.1049,0.1126] & 3.592 [3.545,3.628]\\
+5,000 & 8  & 5.978 [5.938,6.082] & 0.9065 [0.8961,0.9336] & 15.97 [15.97,16.07]\\
+10,000 & 8 & 11.91 [11.81,11.94] & 1.804 [1.756,1.827] & 31.99 [31.87,32.08]\\
+\bottomrule
+\end{tabular}
+\caption{Execution time for the homogeneous 10~GeV baseline workload.}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+Events & $P$ & $S_{\rm static}$ & $\eta_{\rm static}$ & $S_{\rm dynamic}$ & $\eta_{\rm dynamic}$\\
+\midrule
+1,000 & 2  & 1.794 & 0.897 & 0.583 & 0.291\\
+1,000 & 4  & 3.672 & 0.918 & 0.477 & 0.119\\
+1,000 & 8  & 6.455 & 0.807 & 0.374 & 0.047\\
+1,000 & 16 & 11.390 & 0.712 & 0.335 & 0.021\\
+5,000 & 8  & 6.594 & 0.824 & 0.374 & 0.047\\
+10,000 & 8 & 6.602 & 0.825 & 0.372 & 0.047\\
+\bottomrule
+\end{tabular}
+\caption{Speedup and efficiency relative to the sequential reference.}
+\end{table}
+
+\subsection{Interpretation}
+Static scheduling is the practical winner in this implementation. At the
+baseline with eight threads it takes 0.1865~s, compared with 3.219~s for the
+dynamic engine. Dynamic scheduling does balance transport work: its imbalance
+is 1.009 at baseline $P=8$, versus 1.045 for static, and 1.015 for the
+heterogeneous workload at $P=16$, versus 1.278 for static. That gain is
+outweighed by the per-particle queue protocol; the measured queue and
+synchronisation proxy is 2.943~s at baseline $P=8$ and 4.108~s for the
+heterogeneous $P=16$ case. The complete tables and five plots are in
+\texttt{benchmark/summary.md} and \texttt{benchmark/plots/}.
+
+Energy and grid scaling show the same trade-off. At eight threads, static time
+increases from 0.02096~s at 1~GeV to 0.9379~s at 50~GeV, while dynamic time
+increases from 0.3101~s to 16.21~s. For the larger $64\times64\times128$ grid,
+static times are 0.3674~s ($P=4$) and 0.1987~s ($P=8$), compared with dynamic
+times of 2.605~s and 3.247~s. All 123 measured rows passed the verification
+guard: counters matched the sequential reference, deposit errors were zero,
+and conservation error stayed within the required tolerance.
+
+\section{Discussion and Conclusion}
+The project now includes the sequential, static event-level, and dynamic
+particle-level engines, a reproducible benchmark and analysis pipeline, a
+headless 3D viewer, and both Markdown and LaTeX reports. Static scheduling
+reaches up to $11.39\times$ speedup on the measured baseline at $P=16$.
+Dynamic scheduling demonstrates the intended load-balancing property, but its
+fine-grained queue operations are too expensive for these workloads. Coarser
+dynamic tasks, work stealing, parallel reduction, or a hybrid scheduler are
+natural next steps. The physics remains a simplified homogeneous model and
+does not include detailed scattering, multiple materials, or positron
+annihilation.
+
+\section*{References}
+\begin{enumerate}
+\item Particle Data Group, \emph{Passage of Particles Through Matter},
+  Review of Particle Physics (2025).
+  \url{https://pdg.lbl.gov/2025/reviews/rpp2025-rev-passage-particles-matter.pdf}.
+\item Geant4 Collaboration, \emph{Geant4 Overview}.
+  \url{https://www.geant4.org/about/}.
+\item Geant4 Collaboration, \emph{Parallelism in Geant4: Multi-threading
+  Capabilities}, Book for Toolkit Developers.
+  \url{https://geant4.web.cern.ch/documentation/pipelines/master/bftd_html/ForToolkitDeveloper/OOAnalysisDesign/Multithreading/mt.html}.
+\item Geant4 Collaboration, \emph{Task-based Geant4 Prototype}, Research and
+  Development Task G4RD1.
+  \url{https://geant4.web.cern.ch/collaboration/working_groups/task_force_rd/g4rd1}.
+\item The Open Group, \emph{POSIX.1 --- Pthreads and Synchronization
+  Interfaces}. \url{https://pubs.opengroup.org/onlinepubs/9799919799/}.
+\item MiniCalo laboratory brief, \emph{Parallel Monte Carlo Simulation of 3D
+  Electromagnetic Calorimeter Showers Using POSIX Threads} (course PDF,
+  ESI 2CS SID, 2026--2027).
+\end{enumerate}
+
+\appendix
+\section{Validation Checklist}
+The lab brief's pre-benchmark checklist and its status:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}c p{5.2cm} p{7.8cm}@{}}
+\toprule
+\# & Requirement & Status / evidence \\
+\midrule
+(i) & Particles do not interact outside the detector & Verified by detector/transport tests and boundary-wins transport logic \\
+(ii) & Pair production only above threshold & Verified by physics/transport tests and validated \texttt{photon\_threshold} $\ge 2m_e$ \\
+(iii) & Deposited + escaped + rest mass balance & Verified by tests and every run's conservation report; \texttt{deposit\_errors} $=0$ \\
+(iv) & Private maps avoid conflicting writes & Static/dynamic private maps and post-join reduction; ASan/TSan clean \\
+(v) & Empty queue does not terminate while tasks remain active & Queue tests (blocking pop, in-flight root with empty buffer); dynamic engine tests \\
+(vi) & Zero outstanding terminates all workers & Queue broadcast tests, 8-worker join stress, dynamic stress and $P>N$ tests \\
+(vii) & Fixed seeds reproduce histories across scheduling & Exact counter equality across all three engines; static $P=1$ bitwise identity; deterministic files \\
+\bottomrule
+\end{tabular}
+\caption{Pre-benchmark validation checklist status.}
+\end{table}
+
+\section{Implemented Artifacts}
+\begin{itemize}
+\item \texttt{include/} and \texttt{src/}: RNG, particle, detector, physics,
+  transport, timer, queue, config, simulation/sequential/static/dynamic
+  engines, CLI, I/O, driver.
+\item \texttt{tests/}: 18 CTest suites including end-to-end CLI checks and a
+  quick benchmark smoke test.
+\item \texttt{benchmark/}: \texttt{benchmark.c}, \texttt{results.csv},
+  \texttt{worker\_busy.csv}, \texttt{analyze.py}, \texttt{summary.md}, and
+  plots in \texttt{benchmark/plots/}.
+\item \texttt{visualization/shower\_viewer.py} and the rendered figure
+  \texttt{docs/figures/shower\_3d.png}.
+\item \texttt{.github/workflows/ci.yml}: Linux \texttt{release},
+  \texttt{debug}, \texttt{asan}, and \texttt{tsan} jobs.
+\item \texttt{docs/}: architecture, physics model, parallel design,
+  validation guide, handoff specification, report, and this LaTeX source.
+\end{itemize}
+
+\end{document}

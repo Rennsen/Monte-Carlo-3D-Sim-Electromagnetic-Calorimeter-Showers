@@ -9,7 +9,7 @@ kernel and the same particle initialisation:
    contiguous blocks, each persistent worker processes its block with a
    private map and stack, and the main thread reduces private maps after
    `pthread_join`.
-3. **Dynamic particle-level Pthreads** (`sim_run_dynamic`, half 2): a shared
+3. **Dynamic particle-level Pthreads** (`sim_run_dynamic`): a shared
    task queue with a mutex, condition variable, and outstanding-task counter
    distributes individual particles; workers transport one segment per task
    and enqueue trackable children.
@@ -149,7 +149,7 @@ being transported and may still generate up to two children. If a worker
 exited on empty buffer, those children would be lost or remaining workers
 could deadlock.
 
-## Dynamic particle-level engine (half 2)
+## Dynamic particle-level engine
 
 The dynamic engine lives in `src/dynamic_parallel.c` and implements
 
@@ -157,16 +157,13 @@ The dynamic engine lives in `src/dynamic_parallel.c` and implements
 int sim_run_dynamic(sim_context_t *ctx, unsigned int threads, sim_result_t *res);
 ```
 
-It reuses `task_queue_t` and `transport_segment` unchanged. The complete
-implementation recipe, accounting rules, timing conventions, and test
-requirements are in [`HANDOFF.md`](HANDOFF.md). In summary:
+It reuses `task_queue_t` and `transport_segment` unchanged:
 
 - Validate arguments exactly like the static engine, reset maps/result
   fields, initialise one private `worker_t` per thread with `ctx->maps[k]`.
 - Create the `threads` primary particles with `particle_init_primary` and
   `sim_event_energy(cfg, ev)` and push them all into a `task_queue_t` before
-  creating worker threads; count the primaries once in
-  `tracks_generated`.
+  creating worker threads; count the primaries once in `tracks_generated`.
 - Create `threads` POSIX threads running a loop: `task_queue_pop`; on 0 exit
   cleanly; otherwise call
   `transport_segment(&worker, &task, children, TRANSPORT_MAX_CHILDREN)` and
@@ -176,15 +173,17 @@ requirements are in [`HANDOFF.md`](HANDOFF.md). In summary:
   in worker order, add the primary-count contribution, compute
   `worker_busy`/`worker_tracks` and load imbalance, finalise, and fill the
   `SIM_MODE_DYNAMIC` timing fields.
-- `transport_segment` already updates `tracks_processed`, `interactions`,
-  `brems_count`, `pair_count`, `deposits`, `escapes`, `below_threshold`,
-  `deposit_errors`, and `tracks_generated` for *children*. The dynamic
-  engine must not increment those counters again for children; it only adds
-  the primary count for primaries it creates.
 
-The dynamic engine must hold the queue mutex only inside the queue API; the
-transport call runs with the mutex unlocked, which is the entire point of the
-design.
+`transport_segment` already updates `tracks_processed`, `interactions`,
+`brems_count`, `pair_count`, `deposits`, `escapes`, `below_threshold`,
+`deposit_errors`, and `tracks_generated` for *children*. The dynamic engine
+does not increment those counters again for children; it only adds the
+primary count for primaries it creates. If `pthread_create` fails part-way,
+the already-created workers drain the primed queue to completion and are
+joined before the queue and worker arrays are freed.
+
+The queue mutex is held only inside the queue API; the transport call runs
+with the mutex unlocked, which is the entire point of the design.
 
 ## Timing and metrics
 
@@ -238,6 +237,5 @@ the benchmark uses must be stated explicitly in the performance report.
 - Results are read by the main thread only after `pthread_join`, which
   synchronises with worker completion.
 - The test suite is run under ThreadSanitizer on Linux with reduced ASLR
-  entropy (`tsan` preset); the queue stress tests and static multi-worker
-  tests are intentionally race-free under TSan. The dynamic engine must pass
-  the same TSan gate before it is accepted.
+  entropy (`tsan` preset); the queue stress tests, static multi-worker
+  tests, and dynamic engine tests are race-free under TSan.

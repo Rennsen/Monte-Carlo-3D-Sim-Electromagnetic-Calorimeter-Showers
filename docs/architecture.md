@@ -30,17 +30,19 @@ src/
   static_parallel.c   static event-level Pthreads engine
   io.c, cli.c
   main.c              `minicalo` command-line executable
-  dynamic_parallel.c  (half 2) dynamic particle-level Pthreads engine
+  dynamic_parallel.c  dynamic particle-level Pthreads engine
 
-tests/                CTest unit, equivalence, stress, and end-to-end tests
-benchmark/            (half 2) benchmark harness, results, analysis script
-visualization/        (half 2) 3D shower viewer
+tests/                CTest unit, equivalence, stress, end-to-end, and
+                      benchmark smoke tests
+benchmark/            benchmark harness, measured CSV data, analysis script,
+                      generated Markdown summary and PNG plots
+visualization/        3D shower viewer
 docs/                 design documentation, validation, report, handoff
 ```
 
 `minicalo_core` is a static library containing every source file except
-`src/main.c`. The `minicalo` executable and every test link against it; the
-future benchmark executable will link against it too. Public headers are the
+`src/main.c`. The `minicalo` executable, the test binaries, and the
+`minicalo_benchmark` executable link against it. Public headers are the
 only cross-module interface.
 
 ## Data flow
@@ -54,7 +56,7 @@ CLI arguments ──cli_parse──► sim_config_t + cli_options_t
                                    │
         ┌──────────────────────────┼───────────────────────────┐
         ▼                          ▼                           ▼
- sim_run_sequential       sim_run_static              sim_run_dynamic (half 2)
+ sim_run_sequential       sim_run_static              sim_run_dynamic
  (one map in result)      (worker k -> ctx->maps[k])  (shared task queue,
         │                          │                   private maps per worker)
         └──────────────┬───────────┘                           │
@@ -209,10 +211,16 @@ it in `tracks_generated`, and repeatedly pops particles, calls
   the main thread. Timing is split into thread creation, transport/join, and
   reduction. Per-worker busy times and track counts feed the load-imbalance
   indicator.
-- **`sim_run_dynamic`** (`src/dynamic_parallel.c`, half 2): declared in
-  `sim.h`; uses `task_queue_t` and the same transport kernel. The complete
-  algorithm, accounting, and tests are specified in
-  [`HANDOFF.md`](HANDOFF.md).
+- **`sim_run_dynamic`** (`src/dynamic_parallel.c`): validates its arguments
+  like the static engine, resets `res->map`, `ctx->maps[0..P-1]`, and the
+  result fields, and seeds a shared `task_queue_t` with all deterministically
+  constructed primary particles. Persistent workers pop one particle task at a
+  time, call `transport_segment` with the queue mutex unlocked, measure their
+  active transport time, and pass 0–2 trackable children back through
+  `task_queue_complete`. After joining, the main thread reduces maps and
+  statistics in worker order and adds the primary count once to
+  `tracks_generated`. Integer counters match sequential exactly; per-voxel and
+  total energies agree within floating-point summation tolerance.
 
 ### Thread-safe task queue (`queue.h`, `src/queue.c`)
 
@@ -243,8 +251,9 @@ options, and rejects non-finite numbers. If `--pos` is omitted, changing the
 grid or voxel size recentres the default beam on the front face. `--help`
 and `--version` short-circuit before validation.
 
-`main.c` currently wires sequential and static modes. With `--out DIR` it
-creates the directory and writes:
+`main.c` dispatches sequential, static, and dynamic modes. In parallel modes
+`sim_context_init` allocates one private map per requested worker. With
+`--out DIR` it creates the directory and writes:
 
 - `summary.json`: project/version, mode, events, seed, threads, grid and
   voxel size, detector dimensions, primary state, workload, beam energy
@@ -256,9 +265,7 @@ creates the directory and writes:
   order, coordinates at voxel centres, full double precision.
 
 Errors are reported on stderr prefixed by `minicalo:`; exit codes are 0 on
-success, 1 on runtime/I/O failure, and 2 on usage or unsupported-mode
-errors. `--mode dynamic` is currently rejected with exit code 2 and is the
-first integration step of half 2.
+success, 1 on runtime/I/O failure, and 2 on usage errors.
 
 ## Tooling and conventions
 
@@ -268,8 +275,16 @@ first integration step of half 2.
 - CMake presets: `release`, `debug`, `asan`, `tsan`. The sanitizer presets
   probe the toolchain at configure time and fail fast when the runtime is
   unavailable (MSYS2 UCRT64 lacks them).
-- CTest: 15 tests covering unit logic, engine equivalence, queue
-  concurrency stress, CLI parsing/IO, and an end-to-end CLI script.
+- CTest: 18 tests covering unit logic, sequential/static/dynamic engine
+  equivalence, queue concurrency stress, CLI parsing/IO, an end-to-end CLI
+  script, and a quick benchmark smoke run.
+- `minicalo_benchmark` (`benchmark/benchmark.c`) reuses preallocated contexts
+  and results to measure sequential, static, and dynamic execution over the
+  documented parameter matrix without allocation or file I/O inside timed
+  regions.
+- `benchmark/analyze.py` reads the benchmark CSVs and generates
+  `benchmark/summary.md` and plots; `visualization/shower_viewer.py` renders
+  3D energy-deposition maps from `voxels.csv`.
 - GitHub Actions runs Linux `release`, `debug`, `asan`, and `tsan`.
 - `.editorconfig` and `.gitattributes` keep line endings consistent; `runs/`
   and build trees are ignored.

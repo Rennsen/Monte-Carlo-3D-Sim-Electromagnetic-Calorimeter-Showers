@@ -73,3 +73,10 @@ add_test(NAME e2e_cli
         -DMINICALO=$<TARGET_FILE:minicalo>
         -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/e2e_cli_out
         -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e_cli.cmake)
+
+add_test(NAME benchmark_quick COMMAND minicalo_benchmark
+    --quick --reps 1 --warmup 0
+    --out ${CMAKE_CURRENT_BINARY_DIR}/benchmark_quick_results.csv
+    --worker-busy-out ${CMAKE_CURRENT_BINARY_DIR}/benchmark_quick_workers.csv)
+set_tests_properties(benchmark_quick PROPERTIES
+    PASS_REGULAR_EXPRESSION "benchmark complete")

@@ -37,8 +37,8 @@ src/                implementation and execution drivers
 tests/              unit, integration, equivalence, stress, and end-to-end tests
 docs/               architecture, physics, parallel design, validation, report, handoff
 .github/workflows/  Linux CI (release, debug, asan, tsan)
-benchmark/          (half 2) benchmark harness, results, analysis script
-visualization/      (half 2) 3D energy-deposition viewer
+benchmark/          benchmark harness, CSV results, analyzer, summary, plots
+visualization/      3D energy-deposition viewer
 ```
 
 Implemented modules:
@@ -49,7 +49,8 @@ src/{rng,particle,detector,physics,transport,queue,config,sim,io,cli,timer,
      sequential,static_parallel,dynamic_parallel,main}.c
 ```
 
-Half 2 additionally adds `benchmark/*` and `visualization/shower_viewer.py`.
+Half 2 adds `benchmark/` (harness, data, analysis, plots) and
+`visualization/shower_viewer.py`.
 
 ## Build
 
@@ -163,6 +164,82 @@ per-worker busy times/track counts and the load imbalance
 `transport_segment`, so its busy time excludes queue waiting and
 synchronisation.
 
+## Benchmark and analysis
+
+Build the Release preset (which builds both `minicalo` and
+`minicalo_benchmark`), then run the harness from the repository root:
+
+```sh
+cmake --preset release && cmake --build --preset release
+
+# Full representative matrix (7 configurations, 1 warm-up + 3 measured
+# repetitions each); writes benchmark/results.csv and benchmark/worker_busy.csv.
+./build/release/minicalo_benchmark
+
+# Quick smoke test without touching the committed data:
+./build/release/minicalo_benchmark --quick --reps 1 --warmup 0 \
+    --out runs/bench_quick.csv
+```
+
+Options: `--out PATH` (default `benchmark/results.csv`),
+`--worker-busy-out PATH` (default sibling `worker_busy.csv`), `--reps N`
+(default 3), `--warmup N` (default 1), `--seed S` (default 12345), `--quick`,
+`--help`. The harness reuses one context and one result allocated at 16
+workers per configuration, so allocation and file I/O are outside all timed
+regions. Before recording each configuration it runs the sequential engine
+and verifies that every static and dynamic run has identical integer counters,
+zero deposit errors, and conservation relative error `<= 1e-9`; a mismatch
+aborts with a non-zero exit status.
+
+Regenerate the tables and plots (Python 3; `matplotlib` is needed only for
+plots, use `--no-plots` for tables only):
+
+```sh
+python benchmark/analyze.py
+# or, selecting an interpreter with matplotlib installed:
+python3 benchmark/analyze.py --results benchmark/results.csv \
+    --worker-busy benchmark/worker_busy.csv \
+    --out benchmark/summary.md --plots-dir benchmark/plots
+```
+
+This writes `benchmark/summary.md` (execution times, speedup and efficiency,
+event/energy/grid/workload scaling slices, load imbalance, queue-overhead
+proxy, worker busy times, and throughput) and the PNG plots in
+`benchmark/plots/` (`time_vs_threads.png`, `speedup_vs_threads.png`,
+`efficiency_vs_threads.png`, `static_vs_dynamic.png`, `worker_workload.png`).
+The queue/synchronisation overhead proxy is `max(0, time_transport_s -
+worker_busy_mean_s)` for dynamic runs and `0` for sequential/static runs.
+
+The committed `benchmark/results.csv` and `benchmark/worker_busy.csv` were
+measured with a clean Release build on:
+
+- **CPU / memory:** AMD Ryzen 7 7435HS (8 cores, 16 logical processors,
+  3.1 GHz base), 32 GB RAM;
+- **OS:** Windows 11 Home, version 10.0.26300;
+- **toolchain:** MSYS2 UCRT64 GCC 15.1.0, CMake 4.0.3, Ninja, Release preset;
+- **command:** `./build/release/minicalo_benchmark --out benchmark/results.csv
+  --worker-busy-out benchmark/worker_busy.csv` (defaults: seed 12345, 1
+  warm-up + 3 measured repetitions per configuration/mode/thread count);
+- **analysis:** Python 3.10.11, matplotlib 3.10.6, numpy 1.26.4.
+
+## 3D shower viewer
+
+Render the energy-deposition map from a run directory (or a direct
+`voxels.csv` path) with matplotlib's headless `Agg` backend:
+
+```sh
+./build/release/minicalo --events 50 --energy 2 --grid 16,16,32 --voxel 0.5 \
+    --ecut 0.005 --photon-threshold 0.01 --seed 2024 --out runs/sample_view
+python visualization/shower_viewer.py runs/sample_view \
+    --out docs/figures/shower_3d.png
+```
+
+The viewer reads `voxels.csv` (skipping zero-energy rows), uses `summary.json`
+for the title and detector limits when present, and labels the axes in cm and
+the colorbar in GeV. Options include `--elev`, `--azim`, `--min-energy`,
+`--log`, and `--dpi`; missing `matplotlib` or malformed/empty input produces a
+clear error and non-zero exit status.
+
 ## Documentation
 
 - [`docs/architecture.md`](docs/architecture.md) — module boundaries, data
@@ -173,9 +250,10 @@ synchronisation.
   queue protocol, dynamic engine design, timing/metric definitions.
 - [`docs/validation.md`](docs/validation.md) — test inventory, assignment
   validation checklist mapping, sanitizer and CI notes.
-- [`docs/report.md`](docs/report.md) — report draft: physics, architecture,
-  validation results, experimental protocol; performance study to be
-  completed by half 2.
+- [`docs/report.md`](docs/report.md) — final report: physics, architecture,
+  concurrency design, validation, measured performance study and 3D map.
+  A self-contained LaTeX version ready for Overleaf is in
+  [`docs/report.tex`](docs/report.tex).
 - [`docs/HANDOFF.md`](docs/HANDOFF.md) — exact half-2 specification, schemas,
   acceptance checklist, and pitfalls.
 
@@ -193,9 +271,9 @@ synchronisation.
 - [x] Validation suite (end-to-end CLI tests, ASan/UBSan/TSan presets, GitHub Actions CI)
 - [x] Documentation and half-2 handoff
 - [x] Dynamic particle-level Pthreads engine (half 2)
-- [ ] Benchmark harness, `benchmark/results.csv`, `analyze.py` (half 2)
-- [ ] 3D shower viewer (half 2)
-- [ ] Performance tables, plots, and final report (half 2)
+- [x] Benchmark harness, `benchmark/results.csv`, `analyze.py` (half 2)
+- [x] 3D shower viewer (half 2)
+- [x] Performance tables, plots, and final report (half 2)
 
 ## License
 

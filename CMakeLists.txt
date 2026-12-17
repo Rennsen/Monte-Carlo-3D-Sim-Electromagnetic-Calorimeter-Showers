@@ -101,6 +101,13 @@ add_executable(minicalo
 
 target_link_libraries(minicalo PRIVATE minicalo_core)
 
+# Benchmark harness (separate main; links the same core library).
+add_executable(minicalo_benchmark
+    benchmark/benchmark.c
+)
+
+target_link_libraries(minicalo_benchmark PRIVATE minicalo_core)
+
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
