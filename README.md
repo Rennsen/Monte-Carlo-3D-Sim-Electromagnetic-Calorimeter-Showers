@@ -110,7 +110,8 @@ added with the sequential engine.
 - [x] Detector grid and boundary navigation
 - [x] Physics model (bremsstrahlung, pair production, angular spread)
 - [x] Reusable transport kernel and energy accounting
-- [ ] Sequential engine and CLI
+- [x] Sequential engine and simulation context
+- [ ] Simulation CLI and output files (summary JSON, voxel CSV/JSON)
 - [ ] Static event-level Pthreads engine
 - [ ] Task queue (mutex/condition variable/outstanding counter)
 - [ ] Validation suite, sanitizers, CI

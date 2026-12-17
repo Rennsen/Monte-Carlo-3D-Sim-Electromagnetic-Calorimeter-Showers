@@ -77,6 +77,11 @@ int detector_reduce(detector_t *dst, const detector_t *src);
 /* Exact geometry comparison. */
 int detector_same_geometry(const detector_t *a, const detector_t *b);
 
+/* Returns 1 if the geometry is valid (positive finite dimensions, no
+ * voxel-count overflow), 0 otherwise. */
+int detector_validate_geometry(size_t nx, size_t ny, size_t nz, double dx,
+                               double dy, double dz);
+
 /*
  * Distance from a position inside the box to the exit boundary along a unit
  * direction.  Returns 0 if the particle is already outside, exactly on the

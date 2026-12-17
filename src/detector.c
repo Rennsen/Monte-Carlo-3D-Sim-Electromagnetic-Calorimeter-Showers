@@ -57,10 +57,25 @@ static int voxel_count_checked(size_t nx, size_t ny, size_t nz, size_t *count)
     return 0;
 }
 
+int detector_validate_geometry(size_t nx, size_t ny, size_t nz, double dx,
+                               double dy, double dz)
+{
+    size_t count;
+
+    if (!geometry_valid(nx, ny, nz, dx, dy, dz)) {
+        return 0;
+    }
+    if (voxel_count_checked(nx, ny, nz, &count) != 0) {
+        return 0;
+    }
+    return 1;
+}
+
 static int detector_set_geometry(detector_t *det, size_t nx, size_t ny,
                                  size_t nz, double dx, double dy, double dz)
 {
-    if (det == NULL || !geometry_valid(nx, ny, nz, dx, dy, dz)) {
+    if (det == NULL ||
+        !detector_validate_geometry(nx, ny, nz, dx, dy, dz)) {
         return -1;
     }
 

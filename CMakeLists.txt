@@ -67,6 +67,10 @@ add_library(minicalo_core STATIC
     src/particle.c
     src/physics.c
     src/transport.c
+    src/timer.c
+    src/config.c
+    src/sim.c
+    src/sequential.c
 )
 
 target_include_directories(minicalo_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
