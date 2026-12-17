@@ -12,7 +12,8 @@ compares three execution strategies:
 - **static parallel** — primary events partitioned into contiguous blocks, one
   persistent Pthread worker per block, private detector maps;
 - **dynamic parallel** — a shared particle-task queue with a mutex, a condition
-  variable, and an outstanding-task counter for load balancing.
+  variable, and an outstanding-task counter for load balancing (specified for
+  half 2; see [`docs/HANDOFF.md`](docs/HANDOFF.md)).
 
 Energy conservation is checked for every run:
 `E_initial = E_deposited + E_escaped + E_rest_mass`.
@@ -21,30 +22,34 @@ Energy conservation is checked for every run:
 
 | Half | Owner | Scope |
 |------|-------|-------|
-| 1 | This branch | RNG, detector, physics, transport kernel, sequential engine, static Pthreads engine, task-queue primitive, tests, documentation, handoff specification |
+| 1 | This branch | RNG, detector, physics, transport kernel, sequential engine, static Pthreads engine, task-queue primitive, tests, docs, handoff spec |
 | 2 | Teammate | Dynamic particle-level Pthreads engine, benchmark harness, performance analysis/plots, 3D shower viewer, performance report |
 
-The exact interface contract and acceptance criteria for half 2 are in
-[`docs/HANDOFF.md`](docs/HANDOFF.md) (written at the end of half 1).
+The exact interface contract, implementation recipe, and acceptance criteria
+for half 2 are in [`docs/HANDOFF.md`](docs/HANDOFF.md).
 
 ## Repository layout
 
 ```
 include/            public module headers
 src/                implementation and execution drivers
-tests/              unit, integration, equivalence, and stress tests
-benchmark/          benchmark harness, results, analysis scripts
-visualization/      3D energy-deposition viewer
-docs/               architecture, physics, validation, handoff, report
+tests/              unit, integration, equivalence, stress, and end-to-end tests
+docs/               architecture, physics, parallel design, validation, report, handoff
+.github/workflows/  Linux CI (release, debug, asan, tsan)
+benchmark/          (half 2) benchmark harness, results, analysis script
+visualization/      (half 2) 3D energy-deposition viewer
 ```
 
-Planned modules:
+Implemented modules:
 
 ```
-include/{rng,particle,detector,physics,transport,queue,config,sim,io,cli}.h
-src/{rng,particle,detector,physics,transport,queue,config,sim,io,cli,
-     sequential,static_parallel,dynamic_parallel,main}.c
+include/{rng,particle,detector,physics,transport,queue,config,sim,io,cli,timer,version}.h
+src/{rng,particle,detector,physics,transport,queue,config,sim,io,cli,timer,
+     sequential,static_parallel,main}.c
 ```
+
+Half 2 adds `src/dynamic_parallel.c`, `benchmark/*`, and
+`visualization/shower_viewer.py`.
 
 ## Build
 
@@ -60,7 +65,8 @@ Other presets: `debug`, `asan` (AddressSanitizer + UndefinedBehaviorSanitizer)
 and `tsan` (ThreadSanitizer). The sanitizer presets require a toolchain that
 ships the sanitizer runtimes (Linux/CI); MSYS2 UCRT64 currently does not, so
 use `debug` locally on Windows. See [`docs/validation.md`](docs/validation.md)
-for the test inventory, assignment checklist mapping, and sanitizer notes.
+for the 15-test inventory, assignment checklist mapping, sanitizer notes, and
+CI details.
 
 Without presets:
 
@@ -117,7 +123,7 @@ Common options (see `--help` for the full list):
 
 | Option | Meaning |
 |--------|---------|
-| `--mode sequential\|static\|dynamic` | execution engine (sequential and static available now) |
+| `--mode sequential\|static\|dynamic` | execution engine (sequential and static available now; dynamic in half 2) |
 | `--threads P` | workers for parallel modes |
 | `--events N`, `--seed S` | number of primaries, global RNG seed |
 | `--energy E` | fixed primary energy in GeV |
@@ -149,7 +155,24 @@ With a fixed seed, `--mode static --threads P` produces exactly the same
 track and interaction counts as the sequential run; deposited energies agree
 up to floating-point summation order (per-worker maps are reduced in worker
 order), and `summary.json` records per-worker busy times/track counts plus
-the load imbalance `max_busy / mean_busy`.
+the load imbalance `max_busy / mean_busy`. `--mode dynamic` will use the same
+output format once half 2 connects `sim_run_dynamic`.
+
+## Documentation
+
+- [`docs/architecture.md`](docs/architecture.md) — module boundaries, data
+  flow, ownership, CLI/I/O.
+- [`docs/physics_model.md`](docs/physics_model.md) — formulas, defaults,
+  RNG design, thresholds, energy accounting.
+- [`docs/parallel_design.md`](docs/parallel_design.md) — static engine,
+  queue protocol, dynamic engine design, timing/metric definitions.
+- [`docs/validation.md`](docs/validation.md) — test inventory, assignment
+  validation checklist mapping, sanitizer and CI notes.
+- [`docs/report.md`](docs/report.md) — report draft: physics, architecture,
+  validation results, experimental protocol; performance study to be
+  completed by half 2.
+- [`docs/HANDOFF.md`](docs/HANDOFF.md) — exact half-2 specification, schemas,
+  acceptance checklist, and pitfalls.
 
 ## Status
 
@@ -163,7 +186,11 @@ the load imbalance `max_busy / mean_busy`.
 - [x] Static event-level Pthreads engine
 - [x] Task queue (mutex/condition variable/outstanding counter)
 - [x] Validation suite (end-to-end CLI tests, ASan/UBSan/TSan presets, GitHub Actions CI)
-- [ ] Documentation and half-2 handoff
+- [x] Documentation and half-2 handoff
+- [ ] Dynamic particle-level Pthreads engine (half 2)
+- [ ] Benchmark harness, `benchmark/results.csv`, `analyze.py` (half 2)
+- [ ] 3D shower viewer (half 2)
+- [ ] Performance tables, plots, and final report (half 2)
 
 ## License
 
