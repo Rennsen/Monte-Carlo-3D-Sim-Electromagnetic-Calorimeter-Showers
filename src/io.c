@@ -25,7 +25,7 @@ static int io_is_directory(const char *path)
     if (stat(path, &st) != 0) {
         return 0;
     }
-    return (st.st_mode & S_IFDIR) != 0;
+    return S_ISDIR(st.st_mode) != 0;
 }
 
 int io_ensure_dir(const char *path)

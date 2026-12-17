@@ -18,6 +18,7 @@ endif()
 
 option(MINICALO_WERROR "Treat compiler warnings as errors" OFF)
 option(MINICALO_SANITIZE "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(MINICALO_SANITIZE_THREAD "Enable ThreadSanitizer" OFF)
 
 if(MSVC)
     add_compile_options(/W4)
@@ -35,24 +36,37 @@ if(NOT MSVC)
     add_compile_definitions(_POSIX_C_SOURCE=200809L)
 endif()
 
-if(MINICALO_SANITIZE)
+if(MINICALO_SANITIZE AND MINICALO_SANITIZE_THREAD)
+    message(FATAL_ERROR
+        "MINICALO_SANITIZE (ASan+UBSan) and MINICALO_SANITIZE_THREAD (TSan) "
+        "cannot be enabled in the same build.")
+endif()
+
+if(MINICALO_SANITIZE OR MINICALO_SANITIZE_THREAD)
     if(MSVC)
-        message(FATAL_ERROR "MINICALO_SANITIZE is only supported by GCC/Clang")
+        message(FATAL_ERROR "Sanitizers are only supported by GCC/Clang")
+    endif()
+    if(MINICALO_SANITIZE)
+        set(MINICALO_SANITIZER_FLAGS "-fsanitize=address,undefined")
+        set(MINICALO_SANITIZER_NAME "AddressSanitizer/UBSan")
+    else()
+        set(MINICALO_SANITIZER_FLAGS "-fsanitize=thread")
+        set(MINICALO_SANITIZER_NAME "ThreadSanitizer")
     endif()
     include(CheckCSourceCompiles)
-    set(CMAKE_REQUIRED_FLAGS "-fsanitize=address,undefined")
-    set(CMAKE_REQUIRED_LINK_OPTIONS "-fsanitize=address,undefined")
+    set(CMAKE_REQUIRED_FLAGS "${MINICALO_SANITIZER_FLAGS}")
+    set(CMAKE_REQUIRED_LINK_OPTIONS "${MINICALO_SANITIZER_FLAGS}")
     check_c_source_compiles("int main(void) { return 0; }" MINICALO_HAVE_SANITIZERS)
     unset(CMAKE_REQUIRED_FLAGS)
     unset(CMAKE_REQUIRED_LINK_OPTIONS)
     if(NOT MINICALO_HAVE_SANITIZERS)
         message(FATAL_ERROR
-            "Sanitizer runtimes (-lasan/-lubsan) are not available for this "
-            "toolchain. Use the 'debug' preset locally or run the 'asan' "
-            "preset on Linux/CI.")
+            "The ${MINICALO_SANITIZER_NAME} runtime (${MINICALO_SANITIZER_FLAGS}) "
+            "is not available for this toolchain. Use the 'debug' preset "
+            "locally or run the sanitizer presets on Linux/CI.")
     endif()
-    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
-    add_link_options(-fsanitize=address,undefined)
+    add_compile_options(${MINICALO_SANITIZER_FLAGS} -fno-omit-frame-pointer -g)
+    add_link_options(${MINICALO_SANITIZER_FLAGS})
 endif()
 
 # ---------------------------------------------------------------------------

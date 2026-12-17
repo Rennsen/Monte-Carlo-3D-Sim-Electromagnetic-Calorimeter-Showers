@@ -56,9 +56,11 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-Other presets: `debug` and `asan` (AddressSanitizer + UndefinedBehaviorSanitizer).
-The `asan` preset requires a toolchain that ships the sanitizer runtimes
-(Linux/CI); MSYS2 UCRT64 currently does not, so use `debug` locally on Windows.
+Other presets: `debug`, `asan` (AddressSanitizer + UndefinedBehaviorSanitizer)
+and `tsan` (ThreadSanitizer). The sanitizer presets require a toolchain that
+ships the sanitizer runtimes (Linux/CI); MSYS2 UCRT64 currently does not, so
+use `debug` locally on Windows. See [`docs/validation.md`](docs/validation.md)
+for the test inventory, assignment checklist mapping, and sanitizer notes.
 
 Without presets:
 
@@ -73,6 +75,7 @@ ctest --test-dir build --output-on-failure
 ```sh
 make            # release build -> ./minicalo
 make debug      # ASan/UBSan build
+make tsan       # TSan build
 make clean
 ```
 
@@ -159,7 +162,7 @@ the load imbalance `max_busy / mean_busy`.
 - [x] Simulation CLI and output files (summary JSON, voxel CSV)
 - [x] Static event-level Pthreads engine
 - [x] Task queue (mutex/condition variable/outstanding counter)
-- [ ] Validation suite, sanitizers, CI
+- [x] Validation suite (end-to-end CLI tests, ASan/UBSan/TSan presets, GitHub Actions CI)
 - [ ] Documentation and half-2 handoff
 
 ## License

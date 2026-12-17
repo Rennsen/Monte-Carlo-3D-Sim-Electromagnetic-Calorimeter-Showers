@@ -238,6 +238,7 @@ static int test_repeatability_and_seed_sensitivity(void)
     TEST_ASSERT(memcmp(&res1.stats, &res2.stats, sizeof(res1.stats)) == 0);
     TEST_ASSERT(res1.conservation_error == res2.conservation_error);
     TEST_ASSERT(res1.deposited_energy == res2.deposited_energy);
+    sim_result_free(&res2); /* reused below for a different seed */
 
     /* Fresh context with the same seed: still bitwise identical. */
     {

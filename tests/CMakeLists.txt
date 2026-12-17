@@ -57,3 +57,9 @@ add_test(NAME cli_static_smoke COMMAND minicalo
     --energy 1.5 --seed 2024 --out ${CMAKE_CURRENT_BINARY_DIR}/cli_static_smoke_out)
 set_tests_properties(cli_static_smoke PROPERTIES
     PASS_REGULAR_EXPRESSION "mode: static")
+
+add_test(NAME e2e_cli
+    COMMAND ${CMAKE_COMMAND}
+        -DMINICALO=$<TARGET_FILE:minicalo>
+        -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/e2e_cli_out
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e_cli.cmake)

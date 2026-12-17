@@ -401,13 +401,19 @@ static int test_bulk_push_wakes_waiters_and_keeps_inflight_task(void)
         extra[k] = make_task(2000 + k, (double)(k + 1));
     }
     TEST_ASSERT(task_queue_push_bulk(&q, extra, 4) == 0);
-    TEST_ASSERT(task_queue_outstanding(&q) == 5);
 
-    deadline = timer_monotonic() + 2.0;
-    while (atomic_load(&c.processed) < 4 && timer_monotonic() < deadline) {
+    /* Workers run concurrently with this thread, so wait until all four
+     * extra tasks have been retired and only the in-flight root remains. */
+    deadline = timer_monotonic() + 5.0;
+    while ((atomic_load(&c.processed) < 4 ||
+            task_queue_outstanding(&q) != 1 ||
+            task_queue_size(&q) != 0) &&
+           timer_monotonic() < deadline) {
         spin_delay(0.002);
     }
     TEST_ASSERT(atomic_load(&c.processed) == 4);
+    TEST_ASSERT(task_queue_outstanding(&q) == 1);
+    TEST_ASSERT(task_queue_size(&q) == 0);
     spin_delay(0.05);
 
     /* The original task is still in flight, so nobody may terminate. */
