@@ -63,6 +63,7 @@ find_package(Threads REQUIRED)
 # Reusable core library shared by the simulator, tests, and benchmarks.
 add_library(minicalo_core STATIC
     src/rng.c
+    src/detector.c
 )
 
 target_include_directories(minicalo_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

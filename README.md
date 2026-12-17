@@ -107,7 +107,7 @@ added with the sequential engine.
 
 - [x] Project scaffold, CMake/CTest, Makefile, presets, `.gitignore`
 - [x] Deterministic RNG streams
-- [ ] Detector grid and boundary navigation
+- [x] Detector grid and boundary navigation
 - [ ] Physics model (bremsstrahlung, pair production, angular spread)
 - [ ] Reusable transport kernel and energy accounting
 - [ ] Sequential engine and CLI
