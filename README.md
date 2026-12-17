@@ -41,8 +41,8 @@ docs/               architecture, physics, validation, handoff, report
 Planned modules:
 
 ```
-include/{rng,particle,detector,physics,transport,queue,config,sim,io}.h
-src/{rng,particle,detector,physics,transport,queue,config,sim,io,
+include/{rng,particle,detector,physics,transport,queue,config,sim,io,cli}.h
+src/{rng,particle,detector,physics,transport,queue,config,sim,io,cli,
      sequential,static_parallel,dynamic_parallel,main}.c
 ```
 
@@ -158,7 +158,7 @@ the load imbalance `max_busy / mean_busy`.
 - [x] Sequential engine and simulation context
 - [x] Simulation CLI and output files (summary JSON, voxel CSV)
 - [x] Static event-level Pthreads engine
-- [ ] Task queue (mutex/condition variable/outstanding counter)
+- [x] Task queue (mutex/condition variable/outstanding counter)
 - [ ] Validation suite, sanitizers, CI
 - [ ] Documentation and half-2 handoff
 

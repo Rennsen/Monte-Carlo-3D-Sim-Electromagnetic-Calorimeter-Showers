@@ -38,6 +38,10 @@ add_executable(test_static_parallel test_static_parallel.c)
 target_link_libraries(test_static_parallel PRIVATE minicalo_core)
 add_test(NAME static_parallel COMMAND test_static_parallel)
 
+add_executable(test_queue test_queue.c)
+target_link_libraries(test_queue PRIVATE minicalo_core)
+add_test(NAME queue COMMAND test_queue)
+
 add_test(NAME cli_help COMMAND minicalo --help)
 set_tests_properties(cli_help PROPERTIES
     PASS_REGULAR_EXPRESSION "Usage: minicalo")
