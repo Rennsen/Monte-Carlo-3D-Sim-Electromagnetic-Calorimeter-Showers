@@ -39,6 +39,18 @@ if(MINICALO_SANITIZE)
     if(MSVC)
         message(FATAL_ERROR "MINICALO_SANITIZE is only supported by GCC/Clang")
     endif()
+    include(CheckCSourceCompiles)
+    set(CMAKE_REQUIRED_FLAGS "-fsanitize=address,undefined")
+    set(CMAKE_REQUIRED_LINK_OPTIONS "-fsanitize=address,undefined")
+    check_c_source_compiles("int main(void) { return 0; }" MINICALO_HAVE_SANITIZERS)
+    unset(CMAKE_REQUIRED_FLAGS)
+    unset(CMAKE_REQUIRED_LINK_OPTIONS)
+    if(NOT MINICALO_HAVE_SANITIZERS)
+        message(FATAL_ERROR
+            "Sanitizer runtimes (-lasan/-lubsan) are not available for this "
+            "toolchain. Use the 'debug' preset locally or run the 'asan' "
+            "preset on Linux/CI.")
+    endif()
     add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
     add_link_options(-fsanitize=address,undefined)
 endif()
@@ -48,12 +60,19 @@ endif()
 # ---------------------------------------------------------------------------
 find_package(Threads REQUIRED)
 
+# Reusable core library shared by the simulator, tests, and benchmarks.
+add_library(minicalo_core STATIC
+    src/rng.c
+)
+
+target_include_directories(minicalo_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(minicalo_core PUBLIC Threads::Threads m)
+
 add_executable(minicalo
     src/main.c
 )
 
-target_include_directories(minicalo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(minicalo PRIVATE Threads::Threads m)
+target_link_libraries(minicalo PRIVATE minicalo_core)
 
 # ---------------------------------------------------------------------------
 # Tests

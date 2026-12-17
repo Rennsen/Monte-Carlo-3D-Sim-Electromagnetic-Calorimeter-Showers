@@ -57,6 +57,8 @@ ctest --preset release
 ```
 
 Other presets: `debug` and `asan` (AddressSanitizer + UndefinedBehaviorSanitizer).
+The `asan` preset requires a toolchain that ships the sanitizer runtimes
+(Linux/CI); MSYS2 UCRT64 currently does not, so use `debug` locally on Windows.
 
 Without presets:
 
@@ -104,7 +106,7 @@ added with the sequential engine.
 ## Status
 
 - [x] Project scaffold, CMake/CTest, Makefile, presets, `.gitignore`
-- [ ] Deterministic RNG streams
+- [x] Deterministic RNG streams
 - [ ] Detector grid and boundary navigation
 - [ ] Physics model (bremsstrahlung, pair production, angular spread)
 - [ ] Reusable transport kernel and energy accounting
