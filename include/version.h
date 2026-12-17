@@ -1,0 +1,7 @@
+#ifndef MINICALO_VERSION_H
+#define MINICALO_VERSION_H
+
+#define MINICALO_VERSION "0.1.0"
+#define MINICALO_PROJECT "MiniCalo"
+
+#endif /* MINICALO_VERSION_H */

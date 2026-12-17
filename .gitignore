@@ -1,0 +1,39 @@
+# Build trees
+build/
+build-*/
+cmake-build-*/
+out/
+
+# Compiled artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.ilk
+
+# Simulation outputs (generated)
+runs/
+*.bin
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Local scratch (PDF text extraction, temporary notes)
+report_text.txt
+scratch/
